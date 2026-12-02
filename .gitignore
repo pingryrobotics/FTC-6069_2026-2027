@@ -82,11 +82,3 @@ lint/tmp/
 
 .DS_Store
 /.idea
-
-# Local JavaScript dependencies and generated static bundles
-node_modules/
-/web/dist/
-/RoadRunner/src/main/assets/web/
-
-# Unused local annotation processor binary (not referenced by the Gradle build)
-/TeamCode/lib/OpModeAnnotationProcessor.jar

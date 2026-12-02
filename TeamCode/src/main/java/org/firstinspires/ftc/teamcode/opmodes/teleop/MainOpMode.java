@@ -37,7 +37,6 @@ public class MainOpMode extends OpMode {
     private GamepadController mechanismController;
     private MecanumDrive drive;
 
-    private Intake intake;
     private ShooterManager shooter;
     private Limelight3A limelight;
 
@@ -66,9 +65,8 @@ public class MainOpMode extends OpMode {
         // ref https://learnroadrunner.com/advanced.html#transferring-pose-between-opmodes
         drive = new MecanumDrive(hardwareMap, Constants.Transfer.END_AUTO_POSE, limelight, telemetry);
 
-        intake = new Intake(hardwareMap, telemetry);
         shooter = new ShooterManager(hardwareMap, telemetry, limelight);
-        shooter.ejector.inject();
+        shooter.reset();
     }
 
     // code to loop after init is pressed and before start is pressed
@@ -81,7 +79,8 @@ public class MainOpMode extends OpMode {
         // TODO: test that this actually Works (as well as Constants.Transfer.END_AUTO_POSE)
         shooter.setMotif(Constants.Transfer.MOTIF);
         // this will noop if we set correctly so just always queue
-        queueAction(shooter.aprilTagAction(30));
+        // side doesn't matter lol
+        queueAction(shooter.aprilTagAction(Constants.Side.BLUE, 30));
     }
 
     // code to loop while opmode is running
@@ -127,12 +126,15 @@ public class MainOpMode extends OpMode {
         // -----------------------------------------------------------------------------------------
         // begin mechanism inputs
 
-        if (gamepad2.right_trigger > Constants.CONTROLLER_TRIGGER_THRESHOLD) {
-            intake.intake();
-        } else if (gamepad2.left_trigger > Constants.CONTROLLER_TRIGGER_THRESHOLD) {
-            intake.stop();
-        } else if (isPressed(mechanismController, ToggleButton.BACK_BUTTON)) {
-            intake.retain();
+        if (gamepad2.right_trigger > Constants.CONTROLLER_TRIGGER_THRESHOLD
+         || gamepad1.right_trigger > Constants.CONTROLLER_TRIGGER_THRESHOLD) {
+            shooter.intake();
+        } else if (gamepad2.left_trigger > Constants.CONTROLLER_TRIGGER_THRESHOLD
+                || gamepad1.left_trigger > Constants.CONTROLLER_TRIGGER_THRESHOLD) {
+            shooter.intakeStop();
+        } else if (isPressed(mechanismController, ToggleButton.BACK_BUTTON)
+                || isPressed(movementController, ToggleButton.BACK_BUTTON)) {
+            shooter.retain();
         }
 
         if (isPressed(movementController, ToggleButton.A)) {
@@ -140,25 +142,45 @@ public class MainOpMode extends OpMode {
         } else if (isPressed(movementController, ToggleButton.B)) {
             panicClearActions();
             shooter.shooter.stop();
-            intake.stop();
+            shooter.intakeStop();
+            shooter.reset();
         }
 
-        if (isPressed(mechanismController, ToggleButton.LEFT_BUMPER)) {
+        // just in case
+        // TODO: stupid hack remove me
+        if (isPressed(movementController, ToggleButton.Y)) {
+            if (Constants.Motors.EJECTOR_BETWEEN_ROTATIONS_TIME_MS == 500) {
+                Constants.Motors.EJECTOR_BETWEEN_ROTATIONS_TIME_MS = 2000;
+                Constants.Motors.EJECTOR_ACTION_DEFAULT_TIMEOUT_SECONDS = 1.5;
+            } else {
+                Constants.Motors.EJECTOR_BETWEEN_ROTATIONS_TIME_MS = 500;
+                Constants.Motors.EJECTOR_ACTION_DEFAULT_TIMEOUT_SECONDS = 0.4;
+            }
+        }
+
+        if (isPressed(mechanismController, ToggleButton.LEFT_BUMPER)
+         || isPressed(movementController, ToggleButton.LEFT_BUMPER)) {
             queueAction(shooter.rotateBySixth(Spindexer.Direction.CLOCKWISE));
         }
-        if (isPressed(mechanismController, ToggleButton.RIGHT_BUMPER)) {
+        if (isPressed(mechanismController, ToggleButton.RIGHT_BUMPER)
+         || isPressed(movementController, ToggleButton.RIGHT_BUMPER)) {
             queueAction(shooter.rotateBySixth(Spindexer.Direction.COUNTERCLOCKWISE));
         }
 
-        if (isPressed(mechanismController, ToggleButton.DPAD_LEFT)) {
+        if (gamepad2.left_stick_y > 0.5 || isPressed(movementController, ToggleButton.X)) {
+            shooter.outtake();
+        }
+
+        if (isPressed(mechanismController, ToggleButton.DPAD_LEFT)
+         || isPressed(movementController, ToggleButton.DPAD_LEFT)) {
             shooter.spindexer.stop();
             // shooter.spindexer.resetEncoder();
         }
 
         if (isPressed(mechanismController, ToggleButton.A)) {
-            shooter.ejector.eject();
+            shooter.eject();
         } else if (isPressed(mechanismController, ToggleButton.B)) {
-            shooter.ejector.inject();
+            shooter.reset();
         }
 
         if (isPressed(mechanismController, ToggleButton.X)) {
@@ -167,11 +189,16 @@ public class MainOpMode extends OpMode {
             shooter.shooter.stop();
         }
 
-        if (isPressed(mechanismController, ToggleButton.DPAD_UP)) {
+        // EMERGENCY ONLY
+        if (isPressed(movementController, ToggleButton.DPAD_RIGHT)) {
+            shooter.emergencyToggleSpindexerState();
+        }
+
+        if (isPressed(mechanismController, ToggleButton.DPAD_UP) || isPressed(movementController, ToggleButton.DPAD_UP)) {
             Constants.Motors.ADJUSTABLE_SHOOTER_POWER += Constants.Motors.SHOOTER_POWER_ADJUSTMENT;
-        } else if (isPressed(mechanismController, ToggleButton.DPAD_DOWN)) {
+        } else if (isPressed(mechanismController, ToggleButton.DPAD_DOWN) || isPressed(movementController, ToggleButton.DPAD_DOWN)) {
             Constants.Motors.ADJUSTABLE_SHOOTER_POWER -= Constants.Motors.SHOOTER_POWER_ADJUSTMENT;
-        } else if (isPressed(mechanismController, ToggleButton.DPAD_RIGHT)) {
+        } else if (isPressed(mechanismController, ToggleButton.DPAD_RIGHT) || isPressed(movementController, ToggleButton.DPAD_RIGHT)) {
             Constants.Motors.ADJUSTABLE_SHOOTER_POWER = Constants.Motors.SHOOTER_POWER;
         }
 

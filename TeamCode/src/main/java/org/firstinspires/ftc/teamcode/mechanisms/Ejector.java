@@ -21,9 +21,10 @@ public class Ejector {
         RESET
     }
 
+    // DO NOT USE THESE DIRECTLY, instead call from ShooterManager
     public void eject() { ejector.setPosition(Constants.Motors.EJECTOR_UP); }
 
-    public void inject() { ejector.setPosition(Constants.Motors.EJECTOR_DOWN); }
+    public void reset() { ejector.setPosition(Constants.Motors.EJECTOR_DOWN); }
 
     public Action ejectAction(Position p) { return new EjectAction(p); }
 
@@ -31,7 +32,6 @@ public class Ejector {
     // so that we can chain this together with other actions
     public class EjectAction extends ActionUtils.BaseTimedAction {
         private final double TARGET_POSITION;
-        private static final double DEFAULT_TIMEOUT_SECONDS = 1.5;
 
         public EjectAction(Position p, double timeoutSeconds) {
             super(timeoutSeconds);
@@ -39,7 +39,7 @@ public class Ejector {
         }
 
         public EjectAction(Position p) {
-            this(p, DEFAULT_TIMEOUT_SECONDS);
+            this(p, Constants.Motors.EJECTOR_ACTION_DEFAULT_TIMEOUT_SECONDS);
         }
 
         public boolean logic() {

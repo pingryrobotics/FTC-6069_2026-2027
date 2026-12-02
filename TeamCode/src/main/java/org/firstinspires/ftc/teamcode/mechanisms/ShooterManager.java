@@ -35,12 +35,18 @@ public class ShooterManager {
     public final Spindexer spindexer;
     public final ColorSensor colorSensor;
     public final Limelight3A limelight;
+    public final Intake intake;
     private final Telemetry telemetry;
 
     private Motif motif = Motif.UNKNOWN;
-    private boolean updateColorSensorThisTurn = true;
+    // as opposed to intaking position (sixths)
+    private boolean spindexerIsInShootingPosition = true;
+    private Spindexer.Direction previousSpindexerDirection;
 
     // for position meanings see below
+    // idx 0: directly in front of the ejector
+    // idx 1: one clockwise (front left)
+    // idx 2: one ccw (front right)
     private HeldBalls[] holding = {HeldBalls.NONE, HeldBalls.NONE, HeldBalls.NONE};
 
     // TODO: do you want to integrate intake too? maybe not
@@ -49,6 +55,7 @@ public class ShooterManager {
         ejector = new Ejector(hardwareMap, telemetry);
         spindexer = new Spindexer(hardwareMap, telemetry);
         colorSensor = new ColorSensor(hardwareMap, telemetry);
+        intake = new Intake(hardwareMap, telemetry);
         this.limelight = limelight;
         this.telemetry = telemetry;
     }
@@ -63,7 +70,8 @@ public class ShooterManager {
     }
 
     public void updateTelemetry() {
-        spindexer.updateTelemetry();
+        // spindexer.updateTelemetry();
+        telemetry.addData("spindexer is in shooting position", spindexerIsInShootingPosition);
         colorSensor.updateTelemetry();
         telemetry.addData("held balls", holdingToString());
     }
@@ -80,26 +88,86 @@ public class ShooterManager {
     public void setMotif(Motif motif) { this.motif = motif; }
     public Motif getMotif() { return motif; }
 
+    public void emergencyToggleSpindexerState() {
+        spindexerIsInShootingPosition = !spindexerIsInShootingPosition;
+    }
+
+    // intake stuff
+
+    public void intake() {
+        intake.intake();
+    }
+
+    public void retain() {
+        intake.retain();
+    }
+
+    public void outtake() {
+        intake.outtake();
+    }
+
+    public void intakeStop() {
+        intake.stop();
+    }
+
+    // ejector stuff, because we need to prevent it from ejecting when the spindexer is wrong
+
+    public void eject() {
+        if (spindexerIsInShootingPosition) ejector.eject();
+        // else noop
+    }
+
+    public void reset() {
+        ejector.reset();  // passthrough, always allow reset
+    }
+
+    // TODO: this relies on spindexerIsInShootingPosition being, yknow, accurate
+    public Action ejectAction(Ejector.Position p) {
+        // always allow reset
+        if (spindexerIsInShootingPosition || p == Ejector.Position.RESET) return ejector.ejectAction(p);
+        return new ActionUtils.NoopAction();
+    }
+
     // spindexer handling, which needs to be intertwined with color sensor code for motif mgmt
 
-    public void pollColorSensor(Spindexer.Direction direction) {
-        if (updateColorSensorThisTurn) {
+    private void rotateBallsCW() {
+        HeldBalls temp = holding[0];
+        holding[0] = holding[2];
+        holding[2] = holding[1];
+        holding[1] = temp;
+    }
+
+    private void rotateBallsCCW() {
+        HeldBalls temp = holding[0];
+        holding[0] = holding[1];
+        holding[1] = holding[2];
+        holding[2] = temp;
+    }
+
+    public void afterSpindexerMove(Spindexer.Direction direction) {
+        if (spindexerIsInShootingPosition) {
             HeldBalls reading = colorSensor.getReading();
             if (direction == Spindexer.Direction.CLOCKWISE) {
-                // we just spun clockwise, so old 1 is now at 2, 2 is now at 3, and we're reading what used to be at 3
-                holding[2] = holding[1];
-                holding[1] = holding[0];
-                holding[0] = reading;
+                // we just spun clockwise, so 2 went to 3, 3 went to 1, and 1 (what we're reading) is going to 2
+                rotateBallsCW();
+                holding[1] = reading;
             } else {
-                // we just spun counterclockwise, so old 1 is now at 3, 3 is now at 2, and we're reading what used to be at 2
-                holding[1] = holding[2];
-                holding[2] = holding[0];
-                holding[0] = reading;
+                // we just spun counterclockwise, so 3 went to 2, 2 went to 1, and 1 (what we're reading) is going to 3
+                rotateBallsCCW();
+                holding[2] = reading;
             }
-            updateColorSensorThisTurn = false;
         } else {
-            updateColorSensorThisTurn = true;
+            if (direction != previousSpindexerDirection) {
+                // went backwards, adjust
+                if (direction == Spindexer.Direction.CLOCKWISE) {
+                    rotateBallsCW();
+                } else {
+                    rotateBallsCCW();
+                }
+            }
         }
+        spindexerIsInShootingPosition = !spindexerIsInShootingPosition;
+        previousSpindexerDirection = direction;
     }
 
     // prevent the spindexer from moving when the ejector is up
@@ -109,14 +177,18 @@ public class ShooterManager {
     }
 
     public Action rotateByThird(Spindexer.Direction direction) {
-        if (allowSpindexer()) return new SpindexerDeltaAction(Constants.Motors.ENCODER_TICKS_ONE_THIRD, direction);
+        if (allowSpindexer()) {
+            // everything must be in terms of sixths
+            return new SequentialAction(rotateBySixth(direction), rotateBySixth(direction));
+        }
         else return new ActionUtils.NoopAction();
     }
 
     public Action rotateBySixth(Spindexer.Direction direction) {
-        if (allowSpindexer()) return new SpindexerDeltaAction(Constants.Motors.ENCODER_TICKS_ONE_THIRD / 2, direction);
+        if (allowSpindexer()) return new SpindexerDeltaAction(Constants.Motors.ENCODER_TICKS_ONE_SIXTH, direction);
         else return new ActionUtils.NoopAction();
     }
+
     private class SpindexerDeltaAction extends ActionUtils.BaseTimedAction {
         private final int delta;
         private final Spindexer.Direction direction;
@@ -128,6 +200,9 @@ public class ShooterManager {
             assert delta > 0 : "delta should always be positive: use direction argument to specify direction";
             this.delta = delta;
             this.direction = direction;
+            if (intake.getState() == Intake.IntakeState.OUTTAKING || intake.getState() == Intake.IntakeState.STOPPED) {
+                intake.retain();
+            }
         }
 
         public SpindexerDeltaAction(int delta, Spindexer.Direction direction) {
@@ -138,7 +213,7 @@ public class ShooterManager {
             if (!hasStarted) spindexer.toDelta(delta, direction);
             // continue as long as we're not at the target position yet
             boolean keepRunning = Math.abs(spindexer.getPosition() - spindexer.getCurrentTargetPosition()) < Constants.Motors.ENCODER_EPSILON;
-            if (!keepRunning) pollColorSensor(direction);
+            if (!keepRunning) afterSpindexerMove(direction);
             return keepRunning;
         }
     }
@@ -146,6 +221,10 @@ public class ShooterManager {
     // motif management!!!
 
     public Action fireAndForget() {
+        // TODO: if wrong then fix
+        if (!spindexerIsInShootingPosition) {
+            return new ActionUtils.NoopAction();
+        }
         Action a = internalFireAndForget();
         resetHolding();
         return a;
@@ -178,9 +257,9 @@ public class ShooterManager {
 
     private Action shootAndTurn(Spindexer.Direction direction) {
         return new SequentialAction(
-                ActionUtils.to(ejector.ejectAction(Ejector.Position.EJECT)),
+                ActionUtils.to(ejectAction(Ejector.Position.EJECT)),
                 // TODO: sleep?
-                ActionUtils.to(ejector.ejectAction(Ejector.Position.RESET)),
+                ActionUtils.to(ejectAction(Ejector.Position.RESET)),
                 ActionUtils.sleepA(Constants.Motors.AFTER_RESET_SLEEP),
                 ActionUtils.to(rotateByThird(direction))
         );
@@ -211,38 +290,90 @@ public class ShooterManager {
 
     // apriltag stuff
 
-    public Action aprilTagAction() { return new AprilTagAction(); }
-    public Action aprilTagAction(double timeoutSeconds) { return new AprilTagAction(timeoutSeconds); }
+    public Action aprilTagAction(Constants.Side side) { return new AprilTagAction(side); }
+    public Action aprilTagAction(Constants.Side side, double timeoutSeconds) { return new AprilTagAction(side, timeoutSeconds); }
 
     private class AprilTagAction extends ActionUtils.BaseTimedAction {
         private static final double DEFAULT_TIMEOUT_SECONDS = 5.0;
+        private Constants.Side side;
 
-        public AprilTagAction() {
-            this(DEFAULT_TIMEOUT_SECONDS);
+        public AprilTagAction(Constants.Side side) {
+            this(side, DEFAULT_TIMEOUT_SECONDS);
         }
 
-        public AprilTagAction(double timeoutSeconds) {
+        public AprilTagAction(Constants.Side side, double timeoutSeconds) {
             super(timeoutSeconds);
+            this.side = side;
         }
 
         public boolean logic() {
+
             if (motif != Motif.UNKNOWN) return false;
             LLResult result = limelight.getLatestResult();
             if (result != null && result.isValid()) {
                 List<LLResultTypes.FiducialResult> fiducials = result.getFiducialResults();
+                boolean has21 = false;
+                boolean has22 = false;
+                boolean has23 = false;
+
                 for (LLResultTypes.FiducialResult fiducial : fiducials) {
                     int id = fiducial.getFiducialId();
                     switch (id) {
                         case 21:
-                            motif = Motif.GREEN_PURPLE_PURPLE;
-                            return false;
+                            has21 = true;
+                            break;
                         case 22:
-                            motif = Motif.PURPLE_GREEN_PURPLE;
-                            return false;
+                            has22 = true;
+                            break;
                         case 23:
-                            motif = Motif.PURPLE_PURPLE_GREEN;
-                            return false;
+                            has23 = true;
+                            break;
                     }
+                }
+
+                // ughhhhhhhhhhhhhhhhhhhhhh sometimes we can see two from the starting position
+                // (back of the obelisk) so account for that
+                if ((has21 && !has22 && !has23)
+                        || (has21 && !has22 && has23 && side == Constants.Side.RED)
+                        || (has21 && has22 && !has23 && side == Constants.Side.BLUE)) {
+                    motif = Motif.GREEN_PURPLE_PURPLE;
+
+                    // debug
+                    telemetry.addData("21", has21);
+                    telemetry.addData("22", has22);
+                    telemetry.addData("23", has23);
+                    telemetry.addData("motif", motif.name());
+                    telemetry.update();
+
+                    return false;
+                }
+                if ((!has21 && has22 && !has23)
+                        || (has21 && has22 && !has23 && side == Constants.Side.RED)
+                        || (!has21 && has22 && has23 && side == Constants.Side.BLUE)) {
+                    motif = Motif.PURPLE_GREEN_PURPLE;
+
+                    // debug
+                    telemetry.addData("21", has21);
+                    telemetry.addData("22", has22);
+                    telemetry.addData("23", has23);
+                    telemetry.addData("motif", motif.name());
+                    telemetry.update();
+
+                    return false;
+                }
+                if ((!has21 && !has22 && has23)
+                        || (!has21 && has22 && has23 && side == Constants.Side.RED)
+                        || (has21 && !has22 && has23 && side == Constants.Side.BLUE)) {
+                    motif = Motif.PURPLE_PURPLE_GREEN;
+
+                    // debug
+                    telemetry.addData("21", has21);
+                    telemetry.addData("22", has22);
+                    telemetry.addData("23", has23);
+                    telemetry.addData("motif", motif.name());
+                    telemetry.update();
+
+                    return false;
                 }
             }
             return true;

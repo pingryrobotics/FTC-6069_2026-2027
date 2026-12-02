@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.opmodes.auto;
 
 import com.acmerobotics.roadrunner.Action;
 import com.acmerobotics.roadrunner.Pose2d;
+import com.acmerobotics.roadrunner.SequentialAction;
 import com.acmerobotics.roadrunner.Vector2d;
 import com.acmerobotics.roadrunner.ftc.Actions;
 import com.qualcomm.hardware.limelightvision.Limelight3A;
@@ -23,14 +24,12 @@ public class MiniRedAuto extends LinearOpMode {
     private MecanumDrive drive;
     private Limelight3A limelight;
     private ShooterManager shooter;
-    private Intake intake;
 
     private void initialize(Pose2d startPose) {
         telemetry.setMsTransmissionInterval(11);
         limelight = Utilities.initializeLimelight(hardwareMap);
         drive = new MecanumDrive(hardwareMap, startPose, limelight, telemetry);
         shooter = new ShooterManager(hardwareMap, telemetry, limelight);
-        intake = new Intake(hardwareMap, telemetry);
     }
 
     @Override
@@ -46,13 +45,14 @@ public class MiniRedAuto extends LinearOpMode {
         // Initialize mechanisms
         if (!isStarted()) {
             initialize(startPose);
-            shooter.ejector.inject();
+            shooter.reset();
             // preload with one green directly in front of the ejector
             shooter.preload(ShooterManager.HeldBalls.GREEN, ShooterManager.HeldBalls.PURPLE, ShooterManager.HeldBalls.PURPLE);
         }
 
         Action move = drive.actionBuilder(startPose)
-                    .lineToX(Constants.Positions.MAEndPosX)
+                    .strafeTo(new Vector2d(Constants.Positions.MAEndPosX, Constants.Positions.MAStartPosY))
+                    .stopAndAdd(shooter.aprilTagAction(Constants.Side.RED, 5))
                     .turn(Constants.Positions.MATurnAngle)
                     .build();;
 
@@ -63,19 +63,13 @@ public class MiniRedAuto extends LinearOpMode {
         if (opModeIsActive()) {
             shooter.setMotif(ShooterManager.Motif.UNKNOWN);
             // this will read the motif as we move and store it in the ShooterManager object
-            Actions.runBlocking(ActionUtils.priorityAction(
-                    move, shooter.aprilTagAction(10)
-            ));
+            Actions.runBlocking(move);
 
-            telemetry.addData("motif", shooter.getMotif().name());
-            telemetry.update();
-
-            intake.retain();
-            intake.retain();
+            shooter.retain();
             Actions.runBlocking(shooter.fireAndForget());
-            // let any remaining things finish
-            Actions.runBlocking(ActionUtils.sleepA(5000));
-            // intake.stop();
+            shooter.intakeStop();
+            Actions.runBlocking(drive.actionBuilder(new Pose2d(0,0,0))
+                    .strafeTo(new Vector2d(0,-10)).build());
         }
     }
 }
