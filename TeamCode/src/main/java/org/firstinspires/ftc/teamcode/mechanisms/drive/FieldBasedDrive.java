@@ -8,16 +8,16 @@ public class FieldBasedDrive {
     private final DcMotorEx frontLeft, backLeft, frontRight, backRight;
 
     public FieldBasedDrive(HardwareMap hardwareMap) {
-        frontLeft = hardwareMap.get(DcMotorEx.class, "Front Left");
-        backLeft = hardwareMap.get(DcMotorEx.class, "Back Left");
-        frontRight = hardwareMap.get(DcMotorEx.class, "Front Right");
-        backRight = hardwareMap.get(DcMotorEx.class,"Back Right");
+        // Use the current DrDoom robot-configuration names and motor directions.
+        frontLeft = hardwareMap.get(DcMotorEx.class, "frontLeft");
+        backLeft = hardwareMap.get(DcMotorEx.class, "backLeft");
+        frontRight = hardwareMap.get(DcMotorEx.class, "frontRight");
+        backRight = hardwareMap.get(DcMotorEx.class, "backRight");
 
-        // TODO: fix me, am I the right direction?
-        frontRight.setDirection(DcMotorEx.Direction.FORWARD);
-        backRight.setDirection(DcMotorEx.Direction.FORWARD);
         frontLeft.setDirection(DcMotorEx.Direction.REVERSE);
-        backLeft.setDirection(DcMotorEx.Direction.REVERSE);
+        backLeft.setDirection(DcMotorEx.Direction.FORWARD);
+        frontRight.setDirection(DcMotorEx.Direction.FORWARD);
+        backRight.setDirection(DcMotorEx.Direction.REVERSE);
     }
     
     public void setFieldCentricMotorPowers(double leftStickY, double leftStickX, double rightStickX, double botHeading) {
