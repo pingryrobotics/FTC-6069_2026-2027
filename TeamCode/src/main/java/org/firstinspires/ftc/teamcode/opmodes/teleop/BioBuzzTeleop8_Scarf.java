@@ -1,27 +1,4 @@
-/*   MIT License
- *   Copyright (c) [2026] [Base 10 Assets, LLC]
- *
- *   Permission is hereby granted, free of charge, to any person obtaining a copy
- *   of this software and associated documentation files (the "Software"), to deal
- *   in the Software without restriction, including without limitation the rights
- *   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
- *   copies of the Software, and to permit persons to whom the Software is
- *   furnished to do so, subject to the following conditions:
-
- *   The above copyright notice and this permission notice shall be included in all
- *   copies or substantial portions of the Software.
-
- *   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- *   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- *   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
- *   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- *   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- *   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
- *   SOFTWARE.
- */
-
-
-package org.firstinspires.ftc.teamcode;
+package org.firstinspires.ftc.teamcode.opmodes.teleop;
 
 import static com.qualcomm.robotcore.hardware.DcMotor.ZeroPowerBehavior.BRAKE;
 
@@ -32,11 +9,9 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
-import com.qualcomm.hardware.bosch.BNO055IMU;
 
-import org.firstinspires.ftc.robotcore.external.navigation.AxesOrder;
-import org.firstinspires.ftc.robotcore.external.navigation.AxesReference;
-import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.teamcode.mechanisms.drive.GoBildaPinpointDriver;
+
 import org.firstinspires.ftc.teamcode.mechanisms.drive.FieldBasedDrive;
 
 
@@ -55,9 +30,9 @@ import org.firstinspires.ftc.teamcode.mechanisms.drive.FieldBasedDrive;
  * we will also need to adjust the "PIDF" coefficients with some that are a better fit for our application.
  */
 
-@TeleOp(name = "BioBuzzTeleop7_DrDoom", group = "StarterBot")
+@TeleOp(name = "BioBuzzTeleop8_Scarf", group = "StarterBot")
 //@Disabled
-public class BioBuzzTeleop7_DrDoom extends OpMode {
+public class BioBuzzTeleop8_Scarf extends OpMode {
 
     // Declare OpMode members.
     private DcMotor frontLeft = null;
@@ -69,10 +44,11 @@ public class BioBuzzTeleop7_DrDoom extends OpMode {
     private CRServo leftIntakeServo = null;
     private CRServo rightIntakeServo = null;
     private CRServo windmillServo = null;   // continuous rotation servo
-    private BNO055IMU imu = null;
     private FieldBasedDrive fieldBasedDrive = null;
-    private boolean fieldCentric = false;
+    private GoBildaPinpointDriver odom;
+    private boolean fieldCentric = true;
     private boolean backButtonPrev = false;
+    private boolean startButtonPrev = false;
     private double headingOffset = 0.0;
 
     /*
@@ -137,13 +113,13 @@ public class BioBuzzTeleop7_DrDoom extends OpMode {
         windmillServo = hardwareMap.get(CRServo.class, "windmillServo");
         leftIntakeServo = hardwareMap.get(CRServo.class, "leftIntakeServo");
         rightIntakeServo = hardwareMap.get(CRServo.class, "rightIntakeServo");
-        imu = hardwareMap.get(BNO055IMU.class, "imu");
-        BNO055IMU.Parameters imuParameters = new BNO055IMU.Parameters();
-        imuParameters.mode = BNO055IMU.SensorMode.IMU;
-        imuParameters.angleUnit = BNO055IMU.AngleUnit.RADIANS;
-        imu.initialize(imuParameters);
-
         fieldBasedDrive = new FieldBasedDrive(hardwareMap);
+        odom = hardwareMap.get(GoBildaPinpointDriver.class,"pinponies");
+
+        odom.setEncoderDirections(GoBildaPinpointDriver.EncoderDirection.FORWARD, GoBildaPinpointDriver.EncoderDirection.REVERSED);
+
+        odom.resetPosAndIMU();
+        odom.initialize();
 
         /*
          * To drive forward, most robots need the motor on one side to be reversed,
@@ -215,7 +191,9 @@ public class BioBuzzTeleop7_DrDoom extends OpMode {
     @Override
     public void start() {
         // Make the robot's starting orientation the field-centric forward direction.
-        headingOffset = getRawHeading();
+        odom.update();
+        headingOffset = odom.getHeading();
+        fieldBasedDrive.resetHeadingHold(0.0);
     }
 
     /*
@@ -223,12 +201,27 @@ public class BioBuzzTeleop7_DrDoom extends OpMode {
      */
     @Override
     public void loop() {
+        // Pinpoint values only refresh when update() is called; read them before driving.
+        odom.update();
+        double currentHeading = odom.getHeading();
+        boolean resetFieldForward = gamepad1.start || gamepad2.start;
+        if (resetFieldForward && !startButtonPrev) {
+            // Make the robot's current facing direction the new field-centric forward.
+            headingOffset = currentHeading;
+            fieldBasedDrive.resetHeadingHold(0.0);
+        }
+        startButtonPrev = resetFieldForward;
+        double heading = currentHeading - headingOffset;
+
         /*
          * Left stick: forward/backward (y) and strafe left/right (x).
          * Right stick x: rotate.
          * Both controllers can drive. For each stick axis we use whichever controller
          * is pushed further, so the two drivers don't add together and double the speed.
          */
+        telemetry.addData("odom X", odom.getPosX());
+        telemetry.addData("odom Y", odom.getPosY());
+        telemetry.addData("odom H", currentHeading);
         boolean backButton = gamepad1.back || gamepad2.back;
         if (backButton && !backButtonPrev) {
             fieldCentric = !fieldCentric;
@@ -239,10 +232,11 @@ public class BioBuzzTeleop7_DrDoom extends OpMode {
         double leftStickX = stronger(gamepad1.left_stick_x, gamepad2.left_stick_x);
         double rightStickX = stronger(gamepad1.right_stick_x, gamepad2.right_stick_x);
         if (fieldCentric) {
-            fieldBasedDrive.setFieldCentricMotorPowers(
-                    -leftStickY, -leftStickX, rightStickX, getRawHeading() - headingOffset);
+            fieldBasedDrive.setFieldCentricMotorPowersWithHeadingHold(
+                    -leftStickY, -leftStickX, rightStickX, heading);
         } else {
-            mecanumDrive(-leftStickY, leftStickX, rightStickX);
+            fieldBasedDrive.setRobotCentricMotorPowersWithHeadingHold(
+                    -leftStickY, leftStickX, rightStickX, heading);
         }
 
         /*
@@ -289,17 +283,14 @@ public class BioBuzzTeleop7_DrDoom extends OpMode {
         /*
          * Show motor powers on the Driver Station via telemetry.
          */
-        if (!fieldCentric) {
-            telemetry.addData("Front", "left (%.2f), right (%.2f)", frontLeftPower, frontRightPower);
-            telemetry.addData("Back", "left (%.2f), right (%.2f)", backLeftPower, backRightPower);
-        }
         telemetry.addData("Windmill", "%.2f", windmillPower);
         telemetry.addData("Drive Mode", fieldCentric ? "Field-centric" : "Robot-centric");
-        telemetry.addData("Heading", "%.1f deg", Math.toDegrees(getRawHeading() - headingOffset));
+        telemetry.addData("Heading", "%.1f deg", Math.toDegrees(heading));
+        telemetry.addData("Reset Field Forward", "Press START");
         telemetry.addData("Launcher", "%s, target %d, actual %.0f",
                 launcherOn ? "ON" : "OFF", launcherTarget, launcher.getVelocity());
         telemetry.addLine();
-
+        telemetry.update();
     }
 
     /*
@@ -319,11 +310,6 @@ public class BioBuzzTeleop7_DrDoom extends OpMode {
      */
     double stronger(double a, double b) {
         return Math.abs(a) >= Math.abs(b) ? a : b;
-    }
-
-    private double getRawHeading() {
-        return imu.getAngularOrientation(
-                AxesReference.INTRINSIC, AxesOrder.ZYX, AngleUnit.RADIANS).firstAngle;
     }
 
     void mecanumDrive(double forward, double strafe, double rotate) {
